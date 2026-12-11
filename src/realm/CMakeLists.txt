@@ -395,6 +395,25 @@ if(REALM_HAVE_OPENSSL AND (UNIX OR WIN32))
     target_link_libraries(Storage PUBLIC OpenSSL::Crypto)
 endif()
 
+# AES-256-CBC for encrypted Realm files where there is no system AES (Android, Linux). Only five Mbed TLS source files
+# are built, with a minimal config (include/realm_mbedtls_config.h).
+if(REALM_HAVE_MBEDTLS)
+    set(MBEDTLS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../external/mbedtls)
+    add_library(mbedtls-aes OBJECT
+        ${MBEDTLS_DIR}/library/aes.c
+        ${MBEDTLS_DIR}/library/aesce.c
+        ${MBEDTLS_DIR}/library/aesni.c
+        ${MBEDTLS_DIR}/library/constant_time.c
+        ${MBEDTLS_DIR}/library/platform_util.c)
+    target_include_directories(mbedtls-aes PUBLIC $<BUILD_INTERFACE:${MBEDTLS_DIR}/include>)
+    target_include_directories(mbedtls-aes PRIVATE ${MBEDTLS_DIR}/library)
+    # Every translation unit that sees mbedtls_aes_context must use the same config, so these are PUBLIC on Storage.
+    target_compile_definitions(mbedtls-aes PUBLIC "MBEDTLS_CONFIG_FILE=\"realm_mbedtls_config.h\"")
+    target_sources(Storage PRIVATE $<TARGET_OBJECTS:mbedtls-aes>)
+    target_include_directories(Storage PUBLIC $<BUILD_INTERFACE:${MBEDTLS_DIR}/include>)
+    target_compile_definitions(Storage PUBLIC "MBEDTLS_CONFIG_FILE=\"realm_mbedtls_config.h\"")
+endif()
+
 install(TARGETS Storage EXPORT realm
         ARCHIVE DESTINATION lib
         COMPONENT devel)

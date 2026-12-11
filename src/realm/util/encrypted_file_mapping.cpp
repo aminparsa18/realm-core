@@ -310,8 +310,10 @@ AESCryptor::AESCryptor(const char* key)
     ret = BCryptGenerateSymmetricKey(hAesAlg, &m_aes_key_handle, nullptr, 0, (PBYTE)key, 32, 0);
     REALM_ASSERT_RELEASE_EX(ret == 0 && "BCryptGenerateSymmetricKey()", ret);
 #else
-    m_ctx = EVP_CIPHER_CTX_new();
-    if (!m_ctx)
+    mbedtls_aes_init(&m_encr);
+    mbedtls_aes_init(&m_decr);
+    if (mbedtls_aes_setkey_enc(&m_encr, reinterpret_cast<const unsigned char*>(key), 256) != 0 ||
+        mbedtls_aes_setkey_dec(&m_decr, reinterpret_cast<const unsigned char*>(key), 256) != 0)
         handle_error();
 #endif
 }
@@ -323,8 +325,8 @@ AESCryptor::~AESCryptor() noexcept
     CCCryptorRelease(m_decr);
 #elif defined(_WIN32)
 #else
-    EVP_CIPHER_CTX_cleanup(m_ctx);
-    EVP_CIPHER_CTX_free(m_ctx);
+    mbedtls_aes_free(&m_encr);
+    mbedtls_aes_free(&m_decr);
 #endif
 }
 
@@ -631,19 +633,11 @@ void AESCryptor::crypt(EncryptionMode mode, SizeType pos, char* dst, const char*
     }
 
 #else
-    if (!EVP_CipherInit_ex(m_ctx, EVP_aes_256_cbc(), NULL, m_key.data(), iv, mode))
-        handle_error();
-
-    int len;
-    // Use zero padding - we always write a whole page
-    EVP_CIPHER_CTX_set_padding(m_ctx, 0);
-
-    if (!EVP_CipherUpdate(m_ctx, reinterpret_cast<uint8_t*>(dst), &len, reinterpret_cast<const uint8_t*>(src),
-                          encryption_page_size))
-        handle_error();
-
-    // Finalize the encryption. Should not output further data.
-    if (!EVP_CipherFinal_ex(m_ctx, reinterpret_cast<uint8_t*>(dst) + len, &len))
+    // There is no padding: we always process a whole page. The IV is updated in place by Mbed TLS, which is fine as
+    // `iv` is a local copy.
+    mbedtls_aes_context* ctx = mode == mode_Encrypt ? &m_encr : &m_decr;
+    if (mbedtls_aes_crypt_cbc(ctx, mode, encryption_page_size, iv, reinterpret_cast<const unsigned char*>(src),
+                              reinterpret_cast<unsigned char*>(dst)) != 0)
         handle_error();
 #endif
 }

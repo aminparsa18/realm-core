@@ -57,8 +57,7 @@ protected:
 #include <bcrypt.h>
 #pragma comment(lib, "bcrypt.lib")
 #else
-#include <openssl/sha.h>
-#include <openssl/evp.h>
+#include <mbedtls/aes.h>
 #endif
 
 namespace realm::util {
@@ -94,8 +93,8 @@ private:
         mode_Encrypt = 0,
         mode_Decrypt = 1
 #else
-        mode_Encrypt = 1,
-        mode_Decrypt = 0
+        mode_Encrypt = MBEDTLS_AES_ENCRYPT,
+        mode_Decrypt = MBEDTLS_AES_DECRYPT
 #endif
     };
 
@@ -108,7 +107,8 @@ private:
 #elif defined(_WIN32)
     BCRYPT_KEY_HANDLE m_aes_key_handle;
 #else
-    EVP_CIPHER_CTX* m_ctx;
+    mbedtls_aes_context m_encr;
+    mbedtls_aes_context m_decr;
 #endif
 
     const std::array<uint8_t, 64> m_key;

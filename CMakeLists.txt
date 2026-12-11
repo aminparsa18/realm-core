@@ -287,8 +287,10 @@ endif()
 find_package(Backtrace)
 set(REALM_HAVE_BACKTRACE ${Backtrace_FOUND})
 
+# Encryption on Linux and Android uses the vendored Mbed TLS (AES only, see src/external/mbedtls). Apple and Windows use
+# the system crypto. OpenSSL is only linked if explicitly requested with REALM_FORCE_OPENSSL.
 if(REALM_ENABLE_ENCRYPTION AND CMAKE_SYSTEM_NAME MATCHES "Linux|Android")
-    set(REALM_NEEDS_OPENSSL TRUE)
+    set(REALM_HAVE_MBEDTLS ON)
 endif()
 
 if(REALM_NEEDS_OPENSSL OR REALM_FORCE_OPENSSL)
