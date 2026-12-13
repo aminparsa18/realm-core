@@ -59,6 +59,10 @@ public:
     /// underlying node. It is not owned by the accessor.
     void create();
 
+    /// Like create(), but with room for `data_size` bytes of data, so that
+    /// adding that much data right after does not reallocate the node.
+    void create(size_t data_size);
+
     /// Construct a blob of the specified size and return just the
     /// reference to the underlying memory. All bytes will be
     /// initialized to zero.
@@ -117,6 +121,19 @@ inline void ArrayBlob::create()
 {
     size_t init_size = 0;
     MemRef mem = create_array(init_size, get_alloc()); // Throws
+    init_from_mem(mem);
+}
+
+inline void ArrayBlob::create(size_t data_size)
+{
+    // Values larger than one node are split by replace(), which needs no room here.
+    if (data_size > max_binary_size)
+        data_size = 0;
+    // Header plus data, 8-byte aligned like Node::alloc(), and never below the
+    // capacity create() would have used.
+    size_t byte_size = std::max<size_t>((header_size + data_size + 7) & ~size_t(7), initial_capacity);
+    MemRef mem = get_alloc().alloc(byte_size); // Throws
+    init_header(mem.get_addr(), false, false, false, wtype_Ignore, 0, 0, byte_size);
     init_from_mem(mem);
 }
 
