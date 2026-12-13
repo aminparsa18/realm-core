@@ -80,6 +80,23 @@ void ArrayBacklink::add(size_t ndx, ObjKey key)
         return;
     }
 
+    // Fast path: the list is a single B+-tree leaf with room left. Append to the
+    // leaf directly instead of building a heap-allocated B+-tree accessor. This
+    // is the same insert the B+-tree does on a root leaf, so the bytes written
+    // are identical.
+    if ((value & 1) == 0) {
+        ref_type ref = to_ref(value);
+        char* header = m_alloc.translate(ref);
+        if (!Array::get_is_inner_bptree_node_from_header(header) &&
+            Array::get_size_from_header(header) < REALM_MAX_BPNODE_SIZE) {
+            Array leaf(m_alloc);
+            leaf.init_from_mem(MemRef(header, ref, m_alloc));
+            leaf.set_parent(this, ndx);
+            leaf.add(key.value); // Throws
+            return;
+        }
+    }
+
     // When increasing the size of the backlink list from 1 to 2, we need to
     // convert from the single non-ref column value representation, to a B+-tree
     // representation.
