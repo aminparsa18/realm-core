@@ -54,6 +54,11 @@ public:
     FieldValues() {}
     FieldValues(std::initializer_list<FieldValue>);
     void insert(ColKey k, Mixed val, bool is_default = false);
+    // Allocates room for n values up front; inserting them one by one otherwise grows the vector several times.
+    void reserve(size_t n)
+    {
+        m_values.reserve(n);
+    }
     auto begin() const noexcept
     {
         return m_values.begin();
