@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <atomic>
+#include <type_traits>
 
 #include <realm/util/features.h>
 #include <realm/util/terminate.hpp>
@@ -269,50 +270,69 @@ protected:
     //   used to detect if the allocator (and owning structure, e.g. Table)
     //   is recycled. Mismatch on this counter will cause accesors
     //   lower in the hierarchy to throw if access is attempted.
-    std::atomic<uint_fast64_t> m_content_versioning_counter{0};
-    std::atomic<uint_fast64_t> m_storage_versioning_counter{0};
-    std::atomic<uint_fast64_t> m_instance_versioning_counter{0};
+public:
+    // The three counters together, contiguous and in this order, so a binding can check all of them through one
+    // pointer without calling into core (the .NET binding validates its read cache this way: any write
+    // to a table's rows bumps content, an advance or rollback bumps storage, a detach bumps instance).
+    // Table accessors are never freed (see Group's table recycler), so a table's counters stay readable for the life
+    // of the process, and detach and revive only move them forward.
+    struct VersioningCounters {
+        std::atomic<uint_fast64_t> content{0};
+        std::atomic<uint_fast64_t> storage{0};
+        std::atomic<uint_fast64_t> instance{0};
+    };
+    static_assert(std::is_standard_layout_v<VersioningCounters>);
+    static_assert(sizeof(std::atomic<uint_fast64_t>) == 8 && std::atomic<uint_fast64_t>::is_always_lock_free);
+    static_assert(offsetof(VersioningCounters, storage) == 8 && offsetof(VersioningCounters, instance) == 16);
+
+    const VersioningCounters& get_versioning_counters() const noexcept
+    {
+        return m_versioning;
+    }
+
+protected:
+    VersioningCounters m_versioning;
 
     inline uint_fast64_t get_storage_version(uint64_t instance_version)
     {
-        if (instance_version != m_instance_versioning_counter) {
+        if (instance_version != m_versioning.instance) {
             throw StaleAccessor("Stale accessor version");
         }
-        return m_storage_versioning_counter.load(std::memory_order_acquire);
+        return m_versioning.storage.load(std::memory_order_acquire);
     }
 
 public:
     inline uint_fast64_t get_storage_version()
     {
-        return m_storage_versioning_counter.load(std::memory_order_acquire);
+        return m_versioning.storage.load(std::memory_order_acquire);
     }
 
 protected:
     inline void bump_storage_version() noexcept
     {
-        m_storage_versioning_counter.fetch_add(1, std::memory_order_acq_rel);
+        m_versioning.storage.fetch_add(1, std::memory_order_acq_rel);
     }
 
 public:
     REALM_WORKAROUND_MSVC_BUG inline uint_fast64_t get_content_version() noexcept
     {
-        return m_content_versioning_counter.load(std::memory_order_acquire);
+        return m_versioning.content.load(std::memory_order_acquire);
     }
 
 protected:
     inline uint_fast64_t bump_content_version() noexcept
     {
-        return m_content_versioning_counter.fetch_add(1, std::memory_order_acq_rel) + 1;
+        return m_versioning.content.fetch_add(1, std::memory_order_acq_rel) + 1;
     }
 
     REALM_WORKAROUND_MSVC_BUG inline uint_fast64_t get_instance_version() noexcept
     {
-        return m_instance_versioning_counter.load(std::memory_order_relaxed);
+        return m_versioning.instance.load(std::memory_order_relaxed);
     }
 
     inline void bump_instance_version() noexcept
     {
-        m_instance_versioning_counter.fetch_add(1, std::memory_order_relaxed);
+        m_versioning.instance.fetch_add(1, std::memory_order_relaxed);
     }
 
 private:
