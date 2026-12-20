@@ -176,8 +176,10 @@ inline void InterprocessMutex::set_shared_part(SharedPart& shared_part, const st
     // multiple processes open and truncate the same lock file concurrently.
     m_file.close();
     m_file.open(filename, File::mode_Append);
-    // exFAT does not allocate a unique id for the file until it's non-empty
-    m_file.resize(1);
+    // exFAT does not allocate a unique id for the file until it's non-empty. Nothing truncates the file again, so only a
+    // new file needs it: fstat instead of ftruncate (a metadata write) on every open.
+    if (m_file.get_size() == 0)
+        m_file.resize(1);
 
 #elif defined(_WIN32)
     if (m_handle) {
