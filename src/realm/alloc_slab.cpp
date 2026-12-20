@@ -796,14 +796,6 @@ ref_type SlabAlloc::attach_file(const std::string& path, Config& cfg, util::Writ
     File::CloseGuard fcg(m_file);
     auto physical_file_size = m_file.get_size();
 
-    // The first queries after an open touch pages spread over the whole file. When the file is not in the system's
-    // cache (on iOS that is the case for most launches), each of them is a page fault that reads from storage while the
-    // thread waits: about 9 ms of the first query and read of a 2 MB file on an iPhone 14 Plus. Asking for the file up
-    // front lets the reads run in the background, in large requests. Larger files are left alone, so opening one does
-    // not read data that may never be used.
-    constexpr File::SizeType max_prefetch_size = 32 * 1024 * 1024;
-    if (physical_file_size > 0 && physical_file_size <= max_prefetch_size)
-        m_file.prefetch(0, size_t(physical_file_size));
     // Note that get_size() may (will) return a different size before and after
     // the call below to set_encryption_key.
     m_file.set_encryption_key(cfg.encryption_key);
@@ -853,6 +845,26 @@ ref_type SlabAlloc::attach_file(const std::string& path, Config& cfg, util::Writ
     }
 
     ref_type top_ref = read_and_validate_header(m_file, path, size, cfg.session_initiator, m_write_observer);
+
+    // The first queries after an open touch pages spread over the whole file. When the file is not in the system's
+    // cache (on iOS that is the case for most launches), each of them is a page fault that reads from storage while the
+    // thread waits: about 9 ms of the first query and read of a 2 MB file on an iPhone 14 Plus. Asking for the file up
+    // front lets the reads run in the background, in large requests. Larger files are left alone, so opening one does
+    // not read data that may never be used.
+    //
+    // The region around the top array is asked for first: the open reads the top array and the table metadata next,
+    // which the last commit wrote close to it, typically near the end of the file. Asking for the whole file alone, the
+    // open waited for most of it to be read before it could go on (1.8 ms of a 2 MB file on an iPhone 14 Plus); this way
+    // it goes on while the rest is read in the background.
+    constexpr File::SizeType max_prefetch_size = 32 * 1024 * 1024;
+    if (size > 0 && physical_file_size > 0 && physical_file_size <= max_prefetch_size) {
+        constexpr size_t top_region_size = 256 * 1024;
+        size_t top_region_start = top_ref > top_region_size / 2 ? (top_ref - top_region_size / 2) & ~size_t(4095) : 0;
+        if (top_region_start < size)
+            m_file.prefetch(top_region_start, std::min(top_region_size, size - top_region_start));
+        m_file.prefetch(0, size_t(physical_file_size));
+    }
+
     m_attach_mode = cfg.is_shared ? attach_SharedFile : attach_UnsharedFile;
     // m_data not valid at this point!
     m_baseline = 0;
