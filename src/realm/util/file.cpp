@@ -1058,6 +1058,22 @@ void File::seek_static(FileDesc fd, SizeType position)
 // actually written to disk. POSIX is rather vague on what fsync() has
 // to do unless _POSIX_SYNCHRONIZED_IO is defined. See also
 // http://www.humboldt.co.uk/2009/03/fsync-across-platforms.html.
+void File::prefetch(SizeType pos, size_t size) noexcept
+{
+    if (!is_attached() || size == 0)
+        return;
+#if REALM_PLATFORM_APPLE
+    radvisory advice;
+    advice.ra_offset = off_t(pos);
+    advice.ra_count = int(std::min<size_t>(size, size_t(std::numeric_limits<int>::max())));
+    static_cast<void>(::fcntl(m_fd, F_RDADVISE, &advice));
+#elif defined(__linux__) || defined(__ANDROID__)
+    static_cast<void>(::posix_fadvise(m_fd, off_t(pos), off_t(size), POSIX_FADV_WILLNEED));
+#else
+    static_cast<void>(pos);
+#endif
+}
+
 void File::sync()
 {
     REALM_ASSERT_RELEASE(is_attached());

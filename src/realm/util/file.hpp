@@ -284,6 +284,14 @@ public:
     /// \sa prealloc_if_supported()
     void prealloc(SizeType new_size);
 
+    /// Asks the system to start reading the specified region of the file
+    /// into its cache, without waiting for the reads to finish
+    /// (F_RDADVISE on Apple platforms, POSIX_FADV_WILLNEED elsewhere). A
+    /// later access to the memory mapped file then finds the pages there
+    /// instead of faulting them in one by one. Best effort: does nothing
+    /// where it is not supported, and errors are ignored.
+    void prefetch(SizeType pos, size_t size) noexcept;
+
     /// When supported by the system, allocate space on the target
     /// device for the specified region of the file. If the region
     /// extends beyond the current end of the file, the file size is

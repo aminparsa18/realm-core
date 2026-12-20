@@ -795,6 +795,15 @@ ref_type SlabAlloc::attach_file(const std::string& path, Config& cfg, util::Writ
     }
     File::CloseGuard fcg(m_file);
     auto physical_file_size = m_file.get_size();
+
+    // The first queries after an open touch pages spread over the whole file. When the file is not in the system's
+    // cache (on iOS that is the case for most launches), each of them is a page fault that reads from storage while the
+    // thread waits: about 9 ms of the first query and read of a 2 MB file on an iPhone 14 Plus. Asking for the file up
+    // front lets the reads run in the background, in large requests. Larger files are left alone, so opening one does
+    // not read data that may never be used.
+    constexpr File::SizeType max_prefetch_size = 32 * 1024 * 1024;
+    if (physical_file_size > 0 && physical_file_size <= max_prefetch_size)
+        m_file.prefetch(0, size_t(physical_file_size));
     // Note that get_size() may (will) return a different size before and after
     // the call below to set_encryption_key.
     m_file.set_encryption_key(cfg.encryption_key);
