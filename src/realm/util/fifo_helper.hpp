@@ -33,6 +33,12 @@ void create_fifo(std::string_view path); // throws
 // instead of throwing.
 bool try_create_fifo(std::string_view path, bool has_more_fallbacks = true);
 
+// Opens the FIFO at `path` if one already exists there, read-write and non-blocking, and returns its descriptor;
+// returns -1 when there is none (or the entry is not a FIFO), and the caller then creates it as before. A FIFO is
+// created once and reused by every later open of the Realm, and this takes two system calls instead of the four of
+// creating (mkfifo failing with EEXIST, stat), opening and making it non-blocking. Always -1 on Windows.
+int open_existing_fifo(std::string_view path) noexcept;
+
 // Ensure that a path representing a directory ends with `/`
 inline std::string normalize_dir(const std::string& path)
 {

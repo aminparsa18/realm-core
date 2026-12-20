@@ -24,6 +24,10 @@
 #include <sstream>
 #include <system_error>
 #include <sys/stat.h>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 // FIFOs do not work on Windows.
 namespace realm::util {
@@ -82,6 +86,25 @@ void create_fifo(std::string_view path)
         }
         throw SystemError(err, format_errno("Failed to create fifo at '%2': %1", err, path));
     }
+#endif
+}
+
+int open_existing_fifo(std::string_view path) noexcept
+{
+#ifndef _WIN32
+    int fd = open(path.data(), O_RDWR | O_NONBLOCK);
+    if (fd == -1) {
+        return -1;
+    }
+    struct stat stat_buf;
+    if (fstat(fd, &stat_buf) != 0 || (stat_buf.st_mode & S_IFMT) != S_IFIFO) {
+        ::close(fd);
+        return -1;
+    }
+    return fd;
+#else
+    static_cast<void>(path);
+    return -1;
 #endif
 }
 

@@ -295,6 +295,12 @@ void InterprocessCondVar::set_shared_part(SharedPart& shared_part, std::string b
 
 #if !REALM_TVOS
     m_resource_path = base_path + "." + condvar_name + ".cv";
+    m_fd_write = -1;
+    m_fd_read = open_existing_fifo(m_resource_path);
+    if (m_fd_read != -1) {
+        // Already non-blocking.
+        return;
+    }
     if (!try_create_fifo(m_resource_path)) {
         // Filesystem doesn't support named pipes, so try putting it in tmp_dir instead
         // Hash collisions are okay here because they just result in doing

@@ -118,32 +118,38 @@ ExternalCommitHelper::ExternalCommitHelper(RealmCoordinator& parent, const Realm
     // Note that hash collisions are okay here because they just result in doing extra work instead of resulting
     // in correctness problems.
 
-    std::string path;
-    std::string temp_dir = util::normalize_dir(config.fifo_files_fallback_path);
-    std::string sys_temp_dir = util::normalize_dir(DBOptions::get_sys_tmp_dir());
-    path = DB::get_core_file(config.path, DB::CoreFileType::Note);
-    bool fifo_created = realm::util::try_create_fifo(path, !temp_dir.empty() || !sys_temp_dir.empty());
-    if (!fifo_created && !temp_dir.empty()) {
-        path = DB::get_core_file(util::format("%1realm_%2", temp_dir, std::hash<std::string>()(config.path)),
-                                 DB::CoreFileType::Note);
-        fifo_created = realm::util::try_create_fifo(path, !sys_temp_dir.empty());
-    }
-    if (!fifo_created && !sys_temp_dir.empty()) {
-        path = DB::get_core_file(util::format("%1realm_%2", sys_temp_dir, std::hash<std::string>()(config.path)),
-                                 DB::CoreFileType::Note);
-        realm::util::create_fifo(path);
-    }
+    int ret;
+    std::string path = DB::get_core_file(config.path, DB::CoreFileType::Note);
 
-    m_notify_fd = open(path.c_str(), O_RDWR);
+    // The FIFO next to the Realm file is normally there from an earlier open: open it directly (already
+    // non-blocking) and only go through creating it and the fallback locations when that fails.
+    m_notify_fd = util::open_existing_fifo(path);
     if (m_notify_fd == -1) {
-        throw std::system_error(errno, std::system_category());
-    }
+        std::string temp_dir = util::normalize_dir(config.fifo_files_fallback_path);
+        std::string sys_temp_dir = util::normalize_dir(DBOptions::get_sys_tmp_dir());
+        bool fifo_created = realm::util::try_create_fifo(path, !temp_dir.empty() || !sys_temp_dir.empty());
+        if (!fifo_created && !temp_dir.empty()) {
+            path = DB::get_core_file(util::format("%1realm_%2", temp_dir, std::hash<std::string>()(config.path)),
+                                     DB::CoreFileType::Note);
+            fifo_created = realm::util::try_create_fifo(path, !sys_temp_dir.empty());
+        }
+        if (!fifo_created && !sys_temp_dir.empty()) {
+            path = DB::get_core_file(util::format("%1realm_%2", sys_temp_dir, std::hash<std::string>()(config.path)),
+                                     DB::CoreFileType::Note);
+            realm::util::create_fifo(path);
+        }
 
-    // Make writing to the pipe return -1 when the pipe's buffer is full
-    // rather than blocking until there's space available
-    int ret = fcntl(m_notify_fd, F_SETFL, O_NONBLOCK);
-    if (ret == -1) {
-        throw std::system_error(errno, std::system_category());
+        m_notify_fd = open(path.c_str(), O_RDWR);
+        if (m_notify_fd == -1) {
+            throw std::system_error(errno, std::system_category());
+        }
+
+        // Make writing to the pipe return -1 when the pipe's buffer is full
+        // rather than blocking until there's space available
+        ret = fcntl(m_notify_fd, F_SETFL, O_NONBLOCK);
+        if (ret == -1) {
+            throw std::system_error(errno, std::system_category());
+        }
     }
 
 #else // !TARGET_OS_TV
