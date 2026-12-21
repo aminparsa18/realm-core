@@ -365,6 +365,21 @@ void LimitDescriptor::execute(const Table&, KeyValues& key_values, const BaseDes
     }
 }
 
+std::string ReverseDescriptor::get_description(ConstTableRef) const
+{
+    return "REVERSE()";
+}
+
+std::unique_ptr<BaseDescriptor> ReverseDescriptor::clone() const
+{
+    return std::unique_ptr<BaseDescriptor>(new ReverseDescriptor(*this));
+}
+
+void ReverseDescriptor::execute(const Table&, KeyValues& key_values, const BaseDescriptor*) const
+{
+    std::reverse(key_values.begin(), key_values.end());
+}
+
 std::string FilterDescriptor::get_description(ConstTableRef) const
 {
     if (m_bound_predicate) {
@@ -547,6 +562,11 @@ void DescriptorOrdering::append_filter(FilterDescriptor filter)
     }
 }
 
+void DescriptorOrdering::append_reverse()
+{
+    m_descriptors.emplace_back(new ReverseDescriptor());
+}
+
 void DescriptorOrdering::append(const DescriptorOrdering& other)
 {
     for (const auto& d : other.m_descriptors) {
@@ -578,7 +598,7 @@ bool DescriptorOrdering::will_apply_sort() const
 {
     return std::any_of(m_descriptors.begin(), m_descriptors.end(), [](const std::unique_ptr<BaseDescriptor>& desc) {
         REALM_ASSERT(desc->is_valid());
-        return desc->get_type() == DescriptorType::Sort;
+        return desc->get_type() == DescriptorType::Sort || desc->get_type() == DescriptorType::Reverse;
     });
 }
 

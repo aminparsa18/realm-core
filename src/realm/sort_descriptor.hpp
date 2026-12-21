@@ -34,7 +34,7 @@ class ConstTableRef;
 class Group;
 class KeyValues;
 
-enum class DescriptorType { Sort, Distinct, Limit, Filter };
+enum class DescriptorType { Sort, Distinct, Limit, Filter, Reverse };
 
 struct LinkPathPart {
     // Constructor for forward links
@@ -280,6 +280,25 @@ private:
     size_t m_limit = size_t(-1);
 };
 
+// Reverses the rows produced by the steps before it (LINQ Reverse in the .NET binding). Whatever order those steps
+// produce, including the table or collection order when nothing sorts, comes out backwards.
+class ReverseDescriptor : public BaseDescriptor {
+public:
+    bool is_valid() const noexcept override
+    {
+        return true;
+    }
+    std::string get_description(ConstTableRef attached_table) const override;
+    std::unique_ptr<BaseDescriptor> clone() const override;
+
+    DescriptorType get_type() const override
+    {
+        return DescriptorType::Reverse;
+    }
+
+    void execute(const Table&, KeyValues&, const BaseDescriptor*) const override;
+};
+
 // A filter predicate that is built for the table the descriptor runs on. A descriptor ordering is copied to the
 // notifier thread and runs there against another transaction, so a predicate that depends on the transaction (such as
 // a Query) cannot be captured once: bind() is called once per execution, with that execution's table.
@@ -337,6 +356,7 @@ public:
     void append_distinct(DistinctDescriptor distinct);
     void append_limit(LimitDescriptor limit);
     void append_filter(FilterDescriptor predicate);
+    void append_reverse();
     void append(const DescriptorOrdering& other);
     void append(DescriptorOrdering&& other);
     realm::util::Optional<size_t> get_min_limit() const;
@@ -355,6 +375,7 @@ public:
         return m_descriptors.size();
     }
     const BaseDescriptor* operator[](size_t ndx) const;
+    // Whether a step reorders the rows (a sort or a reverse): the results are then not in table order.
     bool will_apply_sort() const;
     bool will_apply_distinct() const;
     bool will_apply_limit() const;
