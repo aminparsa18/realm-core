@@ -367,8 +367,18 @@ void LimitDescriptor::execute(const Table&, KeyValues& key_values, const BaseDes
 
 std::string FilterDescriptor::get_description(ConstTableRef) const
 {
+    if (m_bound_predicate) {
+        return m_bound_predicate->get_description();
+    }
     throw SerializationError("Serialization of FilterDescriptor is not supported");
     return "";
+}
+
+void FilterDescriptor::collect_dependencies(const Table* table, std::vector<TableKey>& table_keys) const
+{
+    if (m_bound_predicate && table) {
+        m_bound_predicate->collect_dependencies(*table, table_keys);
+    }
 }
 
 std::unique_ptr<BaseDescriptor> FilterDescriptor::clone() const
@@ -378,13 +388,14 @@ std::unique_ptr<BaseDescriptor> FilterDescriptor::clone() const
 
 void FilterDescriptor::execute(const Table& table, KeyValues& key_values, const BaseDescriptor*) const
 {
+    auto predicate = m_bound_predicate ? m_bound_predicate->bind(table) : m_predicate;
     KeyValues filtered;
     filtered.create();
     auto sz = key_values.size();
     for (size_t i = 0; i < sz; i++) {
         auto key = key_values.get(i);
         Obj obj = table.try_get_object(key);
-        if (obj && m_predicate(obj)) {
+        if (obj && predicate(obj)) {
             filtered.add(key);
         }
     }

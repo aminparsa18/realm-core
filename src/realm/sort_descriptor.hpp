@@ -280,10 +280,26 @@ private:
     size_t m_limit = size_t(-1);
 };
 
+// A filter predicate that is built for the table the descriptor runs on. A descriptor ordering is copied to the
+// notifier thread and runs there against another transaction, so a predicate that depends on the transaction (such as
+// a Query) cannot be captured once: bind() is called once per execution, with that execution's table.
+class TableBoundPredicate {
+public:
+    virtual ~TableBoundPredicate() = default;
+    virtual std::function<bool(const Obj&)> bind(const Table& table) const = 0;
+    // Tables other than `table` whose changes can change the result, so that views are run again when they change.
+    virtual void collect_dependencies(const Table&, std::vector<TableKey>&) const {}
+    virtual std::string get_description() const = 0;
+};
+
 class FilterDescriptor : public BaseDescriptor {
 public:
     FilterDescriptor(std::function<bool(const Obj&)> fn)
         : m_predicate(std::move(fn))
+    {
+    }
+    FilterDescriptor(std::shared_ptr<const TableBoundPredicate> predicate)
+        : m_bound_predicate(std::move(predicate))
     {
     }
     FilterDescriptor() = default;
@@ -291,7 +307,7 @@ public:
 
     bool is_valid() const noexcept override
     {
-        return m_predicate != nullptr;
+        return m_predicate != nullptr || m_bound_predicate != nullptr;
     }
     std::string get_description(ConstTableRef attached_table) const override;
     std::unique_ptr<BaseDescriptor> clone() const override;
@@ -301,10 +317,12 @@ public:
         return DescriptorType::Filter;
     }
 
+    void collect_dependencies(const Table* table, std::vector<TableKey>& table_keys) const override;
     void execute(const Table&, KeyValues&, const BaseDescriptor*) const override;
 
 private:
     std::function<bool(const Obj&)> m_predicate;
+    std::shared_ptr<const TableBoundPredicate> m_bound_predicate;
 };
 
 class DescriptorOrdering : public util::AtomicRefCountBase {

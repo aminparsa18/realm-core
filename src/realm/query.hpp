@@ -328,6 +328,12 @@ public:
     util::bind_ptr<DescriptorOrdering> get_ordering();
 
     bool eval_object(const Obj& obj) const;
+    // Prepares the query's nodes for eval_object(). Core's own callers do it inside find_all, count and the others;
+    // code that only calls eval_object (a filter descriptor) must call this first, once per table it binds to.
+    void init_for_eval() const
+    {
+        init();
+    }
 
 private:
     void create();
