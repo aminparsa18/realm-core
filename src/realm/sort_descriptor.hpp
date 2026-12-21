@@ -97,7 +97,15 @@ public:
         }
         void cache_first_column(IndexPairs& v);
 
+        // Compare a row whose link chain is null as if the value at its end were null (used by DISTINCT when it
+        // keeps such rows), instead of ordering null chains after every value.
+        void set_null_links_are_null(bool value)
+        {
+            m_null_links_are_null = value;
+        }
+
     private:
+        Mixed column_value(size_t t, ObjKey key) const;
 
         struct SortColumn {
             SortColumn(const Table* t, ExtendedColumnKey c, bool a)
@@ -119,6 +127,7 @@ public:
         };
         using TableCache = std::vector<ObjCache>;
         mutable std::vector<TableCache> m_cache;
+        bool m_null_links_are_null = false;
 
         friend class ObjList;
     };
@@ -193,6 +202,21 @@ public:
     void execute(IndexPairs& v, const Sorter& predicate, const BaseDescriptor* next) const override;
 
     std::string get_description(ConstTableRef attached_table) const override;
+
+    // By default a row with a null link on the way to a distinct column is removed. When null links are kept (LINQ
+    // DistinctBy and GroupBy in the .NET binding), such a row counts as having a null value there, so the rows with
+    // a null link and those with a null value share one key.
+    void set_keep_null_links(bool value)
+    {
+        m_keep_null_links = value;
+    }
+    bool keeps_null_links() const
+    {
+        return m_keep_null_links;
+    }
+
+private:
+    bool m_keep_null_links = false;
 };
 
 

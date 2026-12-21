@@ -271,14 +271,16 @@ BaseDescriptor::Sorter DistinctDescriptor::sorter(Table const& table, const Inde
 {
     REALM_ASSERT(!m_column_keys.empty());
     std::vector<bool> ascending(m_column_keys.size(), true);
-    return Sorter(m_column_keys, ascending, table, indexes);
+    Sorter sorter(m_column_keys, ascending, table, indexes);
+    sorter.set_null_links_are_null(m_keep_null_links);
+    return sorter;
 }
 
 void DistinctDescriptor::execute(IndexPairs& v, const Sorter& predicate, const BaseDescriptor* next) const
 {
     using IP = ColumnsDescriptor::IndexPair;
     // Remove all rows which have a null link along the way to the distinct columns
-    if (predicate.has_links()) {
+    if (!m_keep_null_links && predicate.has_links()) {
         auto nulls = std::remove_if(v.begin(), v.end(), [&](const IP& index) {
             return predicate.any_is_null(index);
         });
@@ -454,8 +456,18 @@ bool BaseDescriptor::Sorter::operator()(IndexPair i, IndexPair j, bool total_ord
                 continue;
             }
             if (null_i || null_j) {
-                // Sort null links at the end if m_ascending[t], else at beginning.
-                return m_columns[t].ascending != null_i;
+                if (!m_null_links_are_null) {
+                    // Sort null links at the end if m_ascending[t], else at beginning.
+                    return m_columns[t].ascending != null_i;
+                }
+
+                // The null chain counts as a null value: equal to a null at the end of the other chain.
+                Mixed other = t == 0 ? (null_i ? j.cached_value : i.cached_value) : column_value(t, null_i ? key_j : key_i);
+                int c = null_i ? Mixed().compare(other) : other.compare(Mixed());
+                if (c) {
+                    return m_columns[t].ascending ? c < 0 : c > 0;
+                }
+                continue;
             }
         }
 
@@ -497,6 +509,19 @@ bool BaseDescriptor::Sorter::operator()(IndexPair i, IndexPair j, bool total_ord
     }
     // make sort stable by using original index as final comparison
     return total_ordering ? i.index_in_view < j.index_in_view : 0;
+}
+
+Mixed BaseDescriptor::Sorter::column_value(size_t t, ObjKey key) const
+{
+    if (m_cache[t - 1].empty()) {
+        m_cache[t - 1].resize(256);
+    }
+    ObjCache& cache = m_cache[t - 1][key.value & 0xFF];
+    if (cache.key != key) {
+        cache.value = m_columns[t].col_key.get_value(m_columns[t].table->get_object(key));
+        cache.key = key;
+    }
+    return cache.value;
 }
 
 void BaseDescriptor::Sorter::cache_first_column(IndexPairs& v)
