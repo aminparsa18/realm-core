@@ -469,15 +469,12 @@ void TableView::do_sync()
 
         if (m_query->m_view)
             m_query->m_view->sync_if_needed();
+        // Leading LIMIT and SKIP steps only ever keep rows before the end of their window: stop collecting there.
         size_t limit = m_limit;
-        if (!m_descriptor_ordering.is_empty()) {
-            auto type = m_descriptor_ordering[0]->get_type();
-            if (type == DescriptorType::Limit) {
-                size_t l = static_cast<const LimitDescriptor*>(m_descriptor_ordering[0])->get_limit();
-                if (l < limit)
-                    limit = l;
-            }
-        }
+        size_t window_begin, window_end;
+        m_descriptor_ordering.get_leading_row_window(window_begin, window_end);
+        if (window_end < limit)
+            limit = window_end;
         QueryStateFindAll<std::vector<ObjKey>> st(m_key_values, limit);
         m_query->do_find_all(st);
     }

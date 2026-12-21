@@ -1331,7 +1331,8 @@ ObjKey Query::find() const
     init();
 
     // ordering could change the way in which objects are returned, in this case we need to run find_all()
-    if (m_ordering && (m_ordering->will_apply_sort() || m_ordering->will_apply_distinct())) {
+    if (m_ordering &&
+        (m_ordering->will_apply_sort() || m_ordering->will_apply_distinct() || m_ordering->will_apply_skip())) {
         auto table_view = find_all();
         if (table_view.size() > 0) {
             // we just need to find the first.
@@ -1654,21 +1655,17 @@ size_t Query::count(const DescriptorOrdering& descriptor) const
 {
     if (!m_table)
         return 0;
-    realm::util::Optional<size_t> min_limit = descriptor.get_min_limit();
-
-    if (bool(min_limit) && *min_limit == 0)
-        return 0;
-
-    size_t limit = size_t(-1);
-
-    if (!descriptor.will_apply_distinct() && !descriptor.will_apply_filter()) {
-        if (bool(min_limit)) {
-            limit = *min_limit;
-        }
-        return do_count(limit);
+    // With only LIMIT, SKIP, SORT and REVERSE steps the count follows from the number of matches, counted up to
+    // where the last kept row can be.
+    size_t begin, end;
+    if (descriptor.get_row_window(begin, end)) {
+        if (begin == end)
+            return 0;
+        size_t matches = do_count(end);
+        return matches > begin ? matches - begin : 0;
     }
 
-    TableView ret(*this, limit);
+    TableView ret(*this, size_t(-1));
     ret.apply_descriptor_ordering(descriptor);
     return ret.size();
 }

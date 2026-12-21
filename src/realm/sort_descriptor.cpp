@@ -380,6 +380,21 @@ void ReverseDescriptor::execute(const Table&, KeyValues& key_values, const BaseD
     std::reverse(key_values.begin(), key_values.end());
 }
 
+std::string SkipDescriptor::get_description(ConstTableRef) const
+{
+    return "SKIP(" + util::serializer::print_value(m_count) + ")";
+}
+
+std::unique_ptr<BaseDescriptor> SkipDescriptor::clone() const
+{
+    return std::unique_ptr<BaseDescriptor>(new SkipDescriptor(*this));
+}
+
+void SkipDescriptor::execute(const Table&, KeyValues& key_values, const BaseDescriptor*) const
+{
+    key_values.erase(key_values.begin(), key_values.begin() + std::min(m_count, key_values.size()));
+}
+
 std::string FilterDescriptor::get_description(ConstTableRef) const
 {
     if (m_bound_predicate) {
@@ -567,6 +582,11 @@ void DescriptorOrdering::append_reverse()
     m_descriptors.emplace_back(new ReverseDescriptor());
 }
 
+void DescriptorOrdering::append_skip(size_t count)
+{
+    m_descriptors.emplace_back(new SkipDescriptor(count));
+}
+
 void DescriptorOrdering::append(const DescriptorOrdering& other)
 {
     for (const auto& d : other.m_descriptors) {
@@ -624,6 +644,56 @@ bool DescriptorOrdering::will_apply_filter() const
         REALM_ASSERT(desc->is_valid());
         return desc->get_type() == DescriptorType::Filter;
     });
+}
+
+bool DescriptorOrdering::will_apply_skip() const
+{
+    return std::any_of(m_descriptors.begin(), m_descriptors.end(), [](const std::unique_ptr<BaseDescriptor>& desc) {
+        REALM_ASSERT(desc->is_valid());
+        return desc->get_type() == DescriptorType::Skip;
+    });
+}
+
+namespace {
+// Narrows [begin, end) by a LIMIT or SKIP step. Returns false for any other step.
+bool apply_to_row_window(const BaseDescriptor& desc, size_t& begin, size_t& end)
+{
+    if (desc.get_type() == DescriptorType::Limit) {
+        size_t limit = static_cast<const LimitDescriptor&>(desc).get_limit();
+        if (end - begin > limit)
+            end = begin + limit;
+        return true;
+    }
+    if (desc.get_type() == DescriptorType::Skip) {
+        size_t count = static_cast<const SkipDescriptor&>(desc).get_count();
+        begin = end - begin > count ? begin + count : end;
+        return true;
+    }
+    return false;
+}
+} // namespace
+
+bool DescriptorOrdering::get_row_window(size_t& begin, size_t& end) const
+{
+    begin = 0;
+    end = size_t(-1);
+    for (auto& desc : m_descriptors) {
+        if (!apply_to_row_window(*desc, begin, end) && desc->get_type() != DescriptorType::Sort &&
+            desc->get_type() != DescriptorType::Reverse) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void DescriptorOrdering::get_leading_row_window(size_t& begin, size_t& end) const
+{
+    begin = 0;
+    end = size_t(-1);
+    for (auto& desc : m_descriptors) {
+        if (!apply_to_row_window(*desc, begin, end))
+            return;
+    }
 }
 
 realm::util::Optional<size_t> DescriptorOrdering::get_min_limit() const

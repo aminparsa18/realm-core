@@ -34,7 +34,7 @@ class ConstTableRef;
 class Group;
 class KeyValues;
 
-enum class DescriptorType { Sort, Distinct, Limit, Filter, Reverse };
+enum class DescriptorType { Sort, Distinct, Limit, Filter, Reverse, Skip };
 
 struct LinkPathPart {
     // Constructor for forward links
@@ -98,6 +98,7 @@ public:
         void cache_first_column(IndexPairs& v);
 
     private:
+
         struct SortColumn {
             SortColumn(const Table* t, ExtendedColumnKey c, bool a)
                 : table(t)
@@ -299,6 +300,35 @@ public:
     void execute(const Table&, KeyValues&, const BaseDescriptor*) const override;
 };
 
+// Drops the first rows produced by the steps before it (LINQ Skip in the .NET binding).
+class SkipDescriptor : public BaseDescriptor {
+public:
+    SkipDescriptor(size_t count)
+        : m_count(count)
+    {
+    }
+    bool is_valid() const noexcept override
+    {
+        return true;
+    }
+    std::string get_description(ConstTableRef attached_table) const override;
+    std::unique_ptr<BaseDescriptor> clone() const override;
+    size_t get_count() const noexcept
+    {
+        return m_count;
+    }
+
+    DescriptorType get_type() const override
+    {
+        return DescriptorType::Skip;
+    }
+
+    void execute(const Table&, KeyValues&, const BaseDescriptor*) const override;
+
+private:
+    size_t m_count;
+};
+
 // A filter predicate that is built for the table the descriptor runs on. A descriptor ordering is copied to the
 // notifier thread and runs there against another transaction, so a predicate that depends on the transaction (such as
 // a Query) cannot be captured once: bind() is called once per execution, with that execution's table.
@@ -357,6 +387,7 @@ public:
     void append_limit(LimitDescriptor limit);
     void append_filter(FilterDescriptor predicate);
     void append_reverse();
+    void append_skip(size_t count);
     void append(const DescriptorOrdering& other);
     void append(DescriptorOrdering&& other);
     realm::util::Optional<size_t> get_min_limit() const;
@@ -380,6 +411,14 @@ public:
     bool will_apply_distinct() const;
     bool will_apply_limit() const;
     bool will_apply_filter() const;
+    bool will_apply_skip() const;
+    // The rows that the leading LIMIT and SKIP steps keep, as a range [begin, end) of the rows before them. Every
+    // row count after those steps follows from it: a count of n rows becomes min(n, end) - begin, or 0. Returns
+    // whether every step is a LIMIT, SKIP, SORT or REVERSE, so that the range gives the row count of the whole
+    // ordering (sorts and reverses never change a count).
+    bool get_row_window(size_t& begin, size_t& end) const;
+    // The same range over the leading LIMIT and SKIP steps only, which can cap how many rows a query collects.
+    void get_leading_row_window(size_t& begin, size_t& end) const;
     std::string get_description(ConstTableRef target_table) const;
     void collect_dependencies(const Table* table);
     void get_versions(const Group* group, TableVersions& versions) const;

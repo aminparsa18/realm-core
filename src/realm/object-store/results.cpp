@@ -589,7 +589,8 @@ size_t Results::index_of(Mixed const& value)
 
 size_t Results::index_of(Query&& q)
 {
-    if (m_descriptor_ordering.will_apply_sort()) {
+    // A skip can remove the first match in table order.
+    if (m_descriptor_ordering.will_apply_sort() || m_descriptor_ordering.will_apply_skip()) {
         Results filtered(filter(std::move(q)));
         filtered.assert_unlocked();
         auto first = filtered.first();
@@ -941,8 +942,8 @@ Results Results::sort(SortDescriptor&& sort) const
 
 Results Results::filter(Query&& q) const
 {
-    if (m_descriptor_ordering.will_apply_limit())
-        throw IllegalOperation("Filtering a Results with a limit is not yet implemented");
+    if (m_descriptor_ordering.will_apply_limit() || m_descriptor_ordering.will_apply_skip())
+        throw IllegalOperation("Filtering a Results with a limit or skip is not yet implemented");
     return Results(m_realm, get_query().and_query(std::move(q)), m_descriptor_ordering);
 }
 
