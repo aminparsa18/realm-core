@@ -1549,9 +1549,10 @@ size_t Query::do_count(size_t limit) const
     init();
 
     if (m_view) {
+        // The limit applies here too: a query over a list with a LIMIT descriptor counted every match.
         m_view->for_each([&](const Obj& obj) {
-            if (eval_object(obj)) {
-                cnt++;
+            if (eval_object(obj) && ++cnt == limit) {
+                return IteratorControl::Stop;
             }
             return IteratorControl::AdvanceToNext;
         });
